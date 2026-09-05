@@ -140,8 +140,9 @@ func (c *createCharacterCmd) fetchAndSetupCharacter(ctx context.Context, s Disco
 		return nil, err
 	}
 
-	// Mint the character ID as early as possible for logging
-	characterID := userInput
+	// Mint the character ID as early as possible for logging; failed
+	// analyses fall back to a stable placeholder.
+	characterID := "unresolved"
 	if analysis.Status == research.AnalysisStatusOK {
 		characterID = c.mintCharacterID(ctx, i.GuildID, analysis.OfficialName)
 	}
