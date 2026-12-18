@@ -18,6 +18,8 @@ type Kind string
 
 const (
 	KindChat         Kind = "chat"
+	KindBotChat      Kind = "bot_chat"
+	KindTalkTo       Kind = "talkto"
 	KindAmbient      Kind = "ambient"
 	KindAmbientReply Kind = "ambient_reply"
 	KindAnalysis     Kind = "analysis"

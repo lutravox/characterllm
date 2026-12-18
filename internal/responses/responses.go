@@ -200,6 +200,24 @@ var (
 		Error:         "Sorry, I couldn't delete the thread.",
 	}
 
+	BotReplies = struct {
+		Enabled  string
+		Disabled string
+		Error    string
+	}{
+		Enabled:  "Bot replies enabled for this server — I'll answer messages from other bots.",
+		Disabled: "Bot replies disabled for this server — I'll ignore messages from other bots.",
+		Error:    "Sorry, I couldn't update the bot reply setting.",
+	}
+
+	TalkTo = struct {
+		UnknownUser string
+		Failed      string
+	}{
+		UnknownUser: "I couldn't find that user on this server.",
+		Failed:      "Sorry, I couldn't come up with anything to say.",
+	}
+
 	General = struct {
 		NoCharacterSet string
 		LLMError       string

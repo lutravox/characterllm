@@ -106,6 +106,10 @@ func (m *Manager) initDB() error {
 			guild_id TEXT PRIMARY KEY,
 			active_character_id TEXT
 		);`,
+		`CREATE TABLE IF NOT EXISTS guild_settings (
+			guild_id TEXT PRIMARY KEY,
+			respond_to_bots INTEGER
+		);`,
 		`CREATE TABLE IF NOT EXISTS guild_ambient_channels (
 			guild_id TEXT,
 			channel_id TEXT,

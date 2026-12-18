@@ -25,14 +25,14 @@ func TestRegistry_UnknownCommand(t *testing.T) {
 func TestRegistry_Definitions(t *testing.T) {
 	r := New(Deps{})
 	defs := r.Definitions()
-	if len(defs) != 11 {
-		t.Fatalf("expected 11 command definitions, got %d", len(defs))
+	if len(defs) != 13 {
+		t.Fatalf("expected 13 command definitions, got %d", len(defs))
 	}
 	names := map[string]bool{}
 	for _, d := range defs {
 		names[d.Name] = true
 	}
-	for _, want := range []string{"clearthread", "newthread", "setthread", "deletethread", "status", "setcharacter", "viewcharacterdetails", "createcharacter", "deletecharacter", "editcharacter", "setavatar"} {
+	for _, want := range []string{"clearthread", "newthread", "setthread", "deletethread", "status", "setcharacter", "viewcharacterdetails", "createcharacter", "deletecharacter", "editcharacter", "setavatar", "botreplies", "talkto"} {
 		if !names[want] {
 			t.Errorf("missing command definition %q", want)
 		}
@@ -72,8 +72,8 @@ func TestRegistry_AdminOnlyCommands(t *testing.T) {
 
 func TestRegistry_InviteCommandGatedByConfig(t *testing.T) {
 	// Disabled by default: no Config at all.
-	if r := New(Deps{}); len(r.Definitions()) != 11 {
-		t.Fatalf("expected 11 definitions without config, got %d", len(r.Definitions()))
+	if r := New(Deps{}); len(r.Definitions()) != 13 {
+		t.Fatalf("expected 13 definitions without config, got %d", len(r.Definitions()))
 	}
 
 	// Enabled via config.
@@ -82,8 +82,8 @@ func TestRegistry_InviteCommandGatedByConfig(t *testing.T) {
 		Invite:  config.InviteConfig{CommandEnabled: true},
 	}
 	r := New(Deps{Config: cfg})
-	if len(r.Definitions()) != 12 {
-		t.Fatalf("expected 12 definitions with invite enabled, got %d", len(r.Definitions()))
+	if len(r.Definitions()) != 14 {
+		t.Fatalf("expected 14 definitions with invite enabled, got %d", len(r.Definitions()))
 	}
 	if _, ok := r.byName["invite"]; !ok {
 		t.Fatal("expected invite command to be registered")
@@ -91,8 +91,8 @@ func TestRegistry_InviteCommandGatedByConfig(t *testing.T) {
 
 	// Explicitly disabled.
 	off := &config.Config{}
-	if r := New(Deps{Config: off}); len(r.Definitions()) != 11 {
-		t.Fatalf("expected 11 definitions with invite disabled, got %d", len(r.Definitions()))
+	if r := New(Deps{Config: off}); len(r.Definitions()) != 13 {
+		t.Fatalf("expected 13 definitions with invite disabled, got %d", len(r.Definitions()))
 	}
 }
 

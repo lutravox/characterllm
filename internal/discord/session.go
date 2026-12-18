@@ -57,6 +57,10 @@ func (w *sessionWrapper) GuildMember(guildID, userID string) (*discordgo.Member,
 	return w.s.GuildMember(guildID, userID)
 }
 
+func (w *sessionWrapper) GuildMembers(guildID string, after string, limit int) ([]*discordgo.Member, error) {
+	return w.s.GuildMembers(guildID, after, limit)
+}
+
 func (w *sessionWrapper) GuildChannels(guildID string) ([]*discordgo.Channel, error) {
 	return w.s.GuildChannels(guildID)
 }
@@ -67,6 +71,10 @@ func (w *sessionWrapper) InteractionRespond(interaction *discordgo.Interaction, 
 
 func (w *sessionWrapper) InteractionResponseEdit(interaction *discordgo.Interaction, edit *discordgo.WebhookEdit) (*discordgo.Message, error) {
 	return w.s.InteractionResponseEdit(interaction, edit)
+}
+
+func (w *sessionWrapper) InteractionResponseDelete(interaction *discordgo.Interaction) error {
+	return w.s.InteractionResponseDelete(interaction)
 }
 
 func (w *sessionWrapper) GuildMemberNickname(guildID string, member string, nickname string) error {

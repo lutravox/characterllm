@@ -7,6 +7,7 @@ import (
 
 	"characterllm/internal/audit"
 	"characterllm/internal/config"
+	"characterllm/internal/conversation"
 	"characterllm/internal/images"
 	"characterllm/internal/llm"
 	"characterllm/internal/logger"
@@ -18,14 +19,15 @@ import (
 
 // Deps holds the dependencies of the command registry.
 type Deps struct {
-	Session     *session.Manager
-	LLM         llm.LLMClient
-	Model       string
-	Audit       *audit.AuditLogger
-	ImageClient images.ImageClient
-	Synthesizer research.Synthesizer
-	Config      *config.Config
-	Lock        func(guildID, threadID string) func()
+	Session       *session.Manager
+	LLM           llm.LLMClient
+	Model         string
+	Audit         *audit.AuditLogger
+	ImageClient   images.ImageClient
+	Synthesizer   research.Synthesizer
+	Config        *config.Config
+	PromptBuilder *conversation.PromptBuilder
+	Lock          func(guildID, threadID string) func()
 }
 
 // ErrUnknownCommand is returned by Registry.Execute for unregistered command names.
@@ -98,6 +100,8 @@ func New(d Deps) *Registry {
 		deleteCharacter,
 		editCharacter,
 		&setAvatarCmd{session: d.Session, imageClient: d.ImageClient},
+		&botRepliesCmd{session: d.Session},
+		&talkToCmd{session: d.Session, llm: d.LLM, model: d.Model, audit: d.Audit, promptBuilder: d.PromptBuilder, lock: d.Lock},
 	} {
 		cmds = append(cmds, cmd)
 	}
@@ -144,6 +148,8 @@ func (r *Registry) HandleAutocomplete(ctx context.Context, s DiscordSession, i *
 		choices = autocompleteRemoveAmbientChannels(ctx, r.session, s, i.GuildID, data.Options[0].StringValue())
 	case "setthread", "deletethread":
 		choices = autocompleteThreads(ctx, r.session, i.GuildID, data.Options[0].StringValue(), data.Name == "deletethread")
+	case "talkto":
+		choices = autocompleteTalkToUsers(ctx, s, i.GuildID, data.Options[0].StringValue())
 	case "viewcharacterdetails", "deletecharacter", "editcharacter":
 		choices = autocompleteCharacters(ctx, r.session, i.GuildID, data.Options[0].StringValue(), true)
 	default:

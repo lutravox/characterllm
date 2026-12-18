@@ -384,3 +384,17 @@ func TestLoadConfigAmbient(t *testing.T) {
 		}
 	})
 }
+
+func TestLoadConfig_RespondToBots(t *testing.T) {
+	os.Unsetenv("RESPOND_TO_BOTS")
+	defer os.Unsetenv("RESPOND_TO_BOTS")
+
+	if LoadConfig().General.RespondToBots {
+		t.Error("Expected RESPOND_TO_BOTS to default to false")
+	}
+
+	os.Setenv("RESPOND_TO_BOTS", "true")
+	if !LoadConfig().General.RespondToBots {
+		t.Error("Expected RESPOND_TO_BOTS true when set")
+	}
+}

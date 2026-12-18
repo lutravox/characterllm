@@ -2,12 +2,53 @@ package session
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 )
 
 // guildStore persists per-guild configuration that is independent of the
 // active character.
 type guildStore struct{ *core }
+
+// SetBotReplies records whether the guild wants the bot to answer messages
+// written by other bots, overriding the RESPOND_TO_BOTS default.
+func (s *guildStore) SetBotReplies(ctx context.Context, guildID string, enabled bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	value := 0
+	if enabled {
+		value = 1
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO guild_settings (guild_id, respond_to_bots) VALUES (?, ?)
+		ON CONFLICT(guild_id) DO UPDATE SET respond_to_bots = excluded.respond_to_bots`, guildID, value); err != nil {
+		return fmt.Errorf("failed to set bot replies for guild %s: %w", guildID, err)
+	}
+	return nil
+}
+
+// GetBotReplies returns the guild's bot-reply preference: nil when the guild
+// has not set one (the RESPOND_TO_BOTS default applies), otherwise the stored
+// value.
+func (s *guildStore) GetBotReplies(ctx context.Context, guildID string) (*bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var value sql.NullInt64
+	err := s.db.QueryRowContext(ctx, "SELECT respond_to_bots FROM guild_settings WHERE guild_id = ?", guildID).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get bot replies for guild %s: %w", guildID, err)
+	}
+	if !value.Valid {
+		return nil, nil
+	}
+	enabled := value.Int64 != 0
+	return &enabled, nil
+}
 
 // AddAmbientChannel inserts a channel into the guild's ambient set; adding
 // a member that is already present is a no-op.

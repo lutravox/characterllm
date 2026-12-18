@@ -16,9 +16,11 @@ type MockDiscordSession struct {
 	ChannelMessageDeleteFn      func(channelID, messageID string) error
 	ChannelMessagesFn           func(channelID string, limit int, beforeID, afterID, aroundID string) ([]*discordgo.Message, error)
 	GuildMemberFn               func(guildID, userID string) (*discordgo.Member, error)
+	GuildMembersFn              func(guildID string, after string, limit int) ([]*discordgo.Member, error)
 	GuildChannelsFn             func(guildID string) ([]*discordgo.Channel, error)
 	InteractionRespondFn        func(interaction *discordgo.Interaction, response *discordgo.InteractionResponse) error
 	InteractionResponseEditFn   func(interaction *discordgo.Interaction, edit *discordgo.WebhookEdit) (*discordgo.Message, error)
+	InteractionResponseDeleteFn func(interaction *discordgo.Interaction) error
 	GuildMemberNicknameFn       func(guildID string, member string, nickname string) error
 	UpdateGuildAvatarFn         func(guildID, avatarDataURI string) error
 	GetTokenFn                  func() string
@@ -82,6 +84,13 @@ func (m *MockDiscordSession) GuildMember(guildID, userID string) (*discordgo.Mem
 	return m.GuildMemberFn(guildID, userID)
 }
 
+func (m *MockDiscordSession) GuildMembers(guildID string, after string, limit int) ([]*discordgo.Member, error) {
+	if m.GuildMembersFn == nil {
+		return nil, nil
+	}
+	return m.GuildMembersFn(guildID, after, limit)
+}
+
 func (m *MockDiscordSession) GuildChannels(guildID string) ([]*discordgo.Channel, error) {
 	if m.GuildChannelsFn == nil {
 		return nil, nil
@@ -101,6 +110,13 @@ func (m *MockDiscordSession) InteractionResponseEdit(interaction *discordgo.Inte
 		return nil, nil
 	}
 	return m.InteractionResponseEditFn(interaction, edit)
+}
+
+func (m *MockDiscordSession) InteractionResponseDelete(interaction *discordgo.Interaction) error {
+	if m.InteractionResponseDeleteFn == nil {
+		return nil
+	}
+	return m.InteractionResponseDeleteFn(interaction)
 }
 
 func (m *MockDiscordSession) GuildMemberNickname(guildID string, member string, nickname string) error {

@@ -15,9 +15,11 @@ type DiscordSession interface {
 	ChannelMessageDelete(channelID, messageID string) error
 	ChannelMessages(channelID string, limit int, beforeID, afterID, aroundID string) ([]*discordgo.Message, error)
 	GuildMember(guildID, userID string) (*discordgo.Member, error)
+	GuildMembers(guildID string, after string, limit int) ([]*discordgo.Member, error)
 	GuildChannels(guildID string) ([]*discordgo.Channel, error)
 	InteractionRespond(interaction *discordgo.Interaction, response *discordgo.InteractionResponse) error
 	InteractionResponseEdit(interaction *discordgo.Interaction, edit *discordgo.WebhookEdit) (*discordgo.Message, error)
+	InteractionResponseDelete(interaction *discordgo.Interaction) error
 	GuildMemberNickname(guildID string, member string, nickname string) error
 	UpdateGuildAvatar(guildID, avatarDataURI string) error
 	GetToken() string

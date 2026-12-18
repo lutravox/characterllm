@@ -421,6 +421,20 @@ func cardChoiceName(card *session.CharacterCard) string {
 	return truncateToRuneLimit(name, choiceNameLimit)
 }
 
+// DisplayName resolves a user's display name the way Discord shows it:
+// the guild nickname when set, otherwise the global display name when set,
+// otherwise the username.
+func DisplayName(nick, globalName, username string) string {
+	switch {
+	case nick != "":
+		return nick
+	case globalName != "":
+		return globalName
+	default:
+		return username
+	}
+}
+
 // truncateToRuneLimit shortens s to at most limit runes so it never trips
 // Discord's length validation on display names.
 func truncateToRuneLimit(s string, limit int) string {

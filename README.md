@@ -111,6 +111,7 @@ docker compose -f docker-compose.build.yml up -d --build
 | `CLIENT_ID` | *(required)* | The application's client ID. |
 | `COMMANDS_ADMIN_ONLY` | `false` | When true, every slash command requires the Administrator role. |
 | `INVITE_COMMAND_ENABLED` | `true` | Registers the `/invite` command; false unregisters it. |
+| `RESPOND_TO_BOTS` | `false` | Bot-wide default for answering messages from other bots; each server can override it with `/botreplies`. |
 
 ### LLM
 

@@ -112,6 +112,9 @@ type GeneralConfig struct {
 	// Administrator permission requirement, so only members with an admin
 	// role can see and use the bot's commands.
 	CommandsAdminOnly bool
+	// RespondToBots is the bot-wide default for answering messages written
+	// by other bots. A guild can override it with /botreplies.
+	RespondToBots bool
 }
 
 // LoadConfig loads configuration from .env file and environment variables.
@@ -167,6 +170,7 @@ func LoadConfig() *Config {
 			LogLevel:          getEnv("LOG_LEVEL", "INFO"),
 			ConversationLog:   getEnvBool("CONVERSATION_LOG", false),
 			CommandsAdminOnly: getEnvBool("COMMANDS_ADMIN_ONLY", false),
+			RespondToBots:     getEnvBool("RESPOND_TO_BOTS", false),
 		},
 	}
 }

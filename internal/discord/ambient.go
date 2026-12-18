@@ -422,20 +422,6 @@ func extractTranscript(msgs []*discordgo.Message, botID string, cfg *config.Conf
 	return parts
 }
 
-// displayName resolves a user's display name the way Discord shows it:
-// the guild nickname when set, otherwise the global display name when set,
-// otherwise the username.
-func displayName(nick, globalName, username string) string {
-	switch {
-	case nick != "":
-		return nick
-	case globalName != "":
-		return globalName
-	default:
-		return username
-	}
-}
-
 // resolveTranscriptNames maps each non-bot author's ID to the display name
 // for the transcript. The REST message fetch carries no member info, so the
 // guild nickname is looked up per author; a failed lookup leaves that author
@@ -453,7 +439,7 @@ func resolveTranscriptNames(s commands.DiscordSession, guildID string, msgs []*d
 		if member, err := s.GuildMember(guildID, m.Author.ID); err == nil && member != nil {
 			nick = member.Nick
 		}
-		names[m.Author.ID] = displayName(nick, m.Author.GlobalName, m.Author.Username)
+		names[m.Author.ID] = commands.DisplayName(nick, m.Author.GlobalName, m.Author.Username)
 	}
 	return names
 }

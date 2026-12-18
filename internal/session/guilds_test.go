@@ -200,3 +200,58 @@ func TestListAmbientChannels(t *testing.T) {
 		}
 	})
 }
+
+func TestBotRepliesOperations(t *testing.T) {
+	m, tmpFile := setupManager(t)
+	defer os.Remove(tmpFile)
+	defer m.Close()
+	ctx := context.Background()
+
+	guildID := "guild1"
+
+	t.Run("unset inherits the default", func(t *testing.T) {
+		got, err := m.GetBotReplies(ctx, guildID)
+		if err != nil {
+			t.Fatalf("GetBotReplies failed: %v", err)
+		}
+		if got != nil {
+			t.Errorf("expected nil (inherit), got %v", *got)
+		}
+	})
+
+	t.Run("set and get", func(t *testing.T) {
+		if err := m.SetBotReplies(ctx, guildID, true); err != nil {
+			t.Fatalf("SetBotReplies failed: %v", err)
+		}
+		got, err := m.GetBotReplies(ctx, guildID)
+		if err != nil {
+			t.Fatalf("GetBotReplies failed: %v", err)
+		}
+		if got == nil || !*got {
+			t.Errorf("expected true, got %v", got)
+		}
+	})
+
+	t.Run("overwrites", func(t *testing.T) {
+		if err := m.SetBotReplies(ctx, guildID, false); err != nil {
+			t.Fatalf("SetBotReplies failed: %v", err)
+		}
+		got, err := m.GetBotReplies(ctx, guildID)
+		if err != nil {
+			t.Fatalf("GetBotReplies failed: %v", err)
+		}
+		if got == nil || *got {
+			t.Errorf("expected false, got %v", got)
+		}
+	})
+
+	t.Run("other guilds are unaffected", func(t *testing.T) {
+		got, err := m.GetBotReplies(ctx, "guild2")
+		if err != nil {
+			t.Fatalf("GetBotReplies failed: %v", err)
+		}
+		if got != nil {
+			t.Errorf("expected nil for guild2, got %v", *got)
+		}
+	})
+}

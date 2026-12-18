@@ -1377,3 +1377,300 @@ func TestHandleMessageCreate_AmbientReplyPlainMessage(t *testing.T) {
 		t.Errorf("Expected the transcript line in %q", cue)
 	}
 }
+
+func botMessageTestChat(t *testing.T) (*Chat, *mockLLMClient, *session.Manager, string) {
+	c, llmMock, sm, dbPath := setupChat(t)
+	ctx := context.Background()
+	sm.SaveCharacterCard(ctx, "guild1", &session.CharacterCard{
+		CharacterID: "char1",
+		DisplayName: "TestChar",
+		Description: "A test character",
+	})
+	sm.SetActiveCharacter(ctx, "guild1", "char1")
+	return c, llmMock, sm, dbPath
+}
+
+func TestHandleMessageCreate_BotAuthor_EnvDefaultOn(t *testing.T) {
+	c, llmMock, _, dbPath := botMessageTestChat(t)
+	defer os.Remove(dbPath)
+	c.Config.General.RespondToBots = true
+
+	sentResponse := ""
+	s := &mockDiscordSession{
+		GetUserIDFn:      func() string { return "bot-self" },
+		GetUserMentionFn: func() string { return "<@123>" },
+		ChannelMessageSendReplyFn: func(channelID string, content string, response *discordgo.MessageReference) (*discordgo.Message, error) {
+			sentResponse = content
+			return nil, nil
+		},
+	}
+
+	var captured []llm.Message
+	llmMock.GenerateResponseFn = func(ctx context.Context, messages []llm.Message, model string) (string, string, error) {
+		captured = messages
+		return "Hello other bot!\nCONTINUE: yes", "", nil
+	}
+
+	m := &discordgo.MessageCreate{
+		Message: &discordgo.Message{
+			Content: "<@123> hey there",
+			Author:  &discordgo.User{ID: "otherbot", Username: "OtherBot", Bot: true},
+		},
+	}
+	m.GuildID = "guild1"
+
+	c.Handle(s, m)
+
+	if sentResponse != "Hello other bot!" {
+		t.Errorf("expected the reply with the contract line stripped, got %q", sentResponse)
+	}
+	if len(captured) == 0 {
+		t.Fatal("expected LLM messages")
+	}
+	if !strings.Contains(captured[len(captured)-1].Text(), botReplyInstruction) {
+		t.Error("expected the continuation instruction in the bot-authored prompt")
+	}
+}
+
+func TestHandleMessageCreate_BotAuthor_GuildOverrideOff(t *testing.T) {
+	c, llmMock, sm, dbPath := botMessageTestChat(t)
+	defer os.Remove(dbPath)
+	c.Config.General.RespondToBots = true
+	if err := sm.SetBotReplies(context.Background(), "guild1", false); err != nil {
+		t.Fatalf("SetBotReplies failed: %v", err)
+	}
+
+	sentReply := false
+	s := &mockDiscordSession{
+		GetUserIDFn:      func() string { return "bot-self" },
+		GetUserMentionFn: func() string { return "<@123>" },
+		ChannelMessageSendReplyFn: func(channelID string, content string, response *discordgo.MessageReference) (*discordgo.Message, error) {
+			sentReply = true
+			return nil, nil
+		},
+	}
+	llmMock.GenerateResponseFn = func(ctx context.Context, messages []llm.Message, model string) (string, string, error) {
+		t.Error("the LLM should not run when the guild override disables bot replies")
+		return "", "", nil
+	}
+
+	m := &discordgo.MessageCreate{
+		Message: &discordgo.Message{
+			Content: "<@123> hey",
+			Author:  &discordgo.User{ID: "otherbot", Username: "OtherBot", Bot: true},
+		},
+	}
+	m.GuildID = "guild1"
+
+	c.Handle(s, m)
+
+	if sentReply {
+		t.Error("expected no reply when the guild override disables bot replies")
+	}
+}
+
+func TestHandleMessageCreate_OwnBotAuthor(t *testing.T) {
+	c, _, _, dbPath := botMessageTestChat(t)
+	defer os.Remove(dbPath)
+	c.Config.General.RespondToBots = true
+
+	sentReply := false
+	s := &mockDiscordSession{
+		GetUserIDFn:      func() string { return "bot-self" },
+		GetUserMentionFn: func() string { return "<@123>" },
+		ChannelMessageSendReplyFn: func(channelID string, content string, response *discordgo.MessageReference) (*discordgo.Message, error) {
+			sentReply = true
+			return nil, nil
+		},
+	}
+
+	m := &discordgo.MessageCreate{
+		Message: &discordgo.Message{
+			Content: "<@123> self mention",
+			Author:  &discordgo.User{ID: "bot-self", Username: "Us", Bot: true},
+		},
+	}
+	m.GuildID = "guild1"
+
+	c.Handle(s, m)
+
+	if sentReply {
+		t.Error("expected no reply to the bot's own messages")
+	}
+}
+
+func TestHandleMessageCreate_BotAuthor_ContinueNoPostsPlainFarewell(t *testing.T) {
+	c, llmMock, sm, dbPath := botMessageTestChat(t)
+	defer os.Remove(dbPath)
+	c.Config.General.RespondToBots = true
+
+	sentAsReply := false
+	var plainContent string
+	s := &mockDiscordSession{
+		GetUserIDFn:      func() string { return "bot-self" },
+		GetUserMentionFn: func() string { return "<@123>" },
+		ChannelMessageSendReplyFn: func(channelID string, content string, response *discordgo.MessageReference) (*discordgo.Message, error) {
+			sentAsReply = true
+			return nil, nil
+		},
+		ChannelMessageSendFn: func(channelID string, content string) (*discordgo.Message, error) {
+			plainContent = content
+			return nil, nil
+		},
+	}
+	llmMock.GenerateResponseFn = func(ctx context.Context, messages []llm.Message, model string) (string, string, error) {
+		return "Nothing more to add.\nCONTINUE: no", "The loop has gone on long enough; decline.", nil
+	}
+
+	m := &discordgo.MessageCreate{
+		Message: &discordgo.Message{
+			Content: "<@123> hey",
+			Author:  &discordgo.User{ID: "otherbot", Username: "OtherBot", Bot: true},
+		},
+	}
+	m.GuildID = "guild1"
+
+	c.Handle(s, m)
+
+	if sentAsReply {
+		t.Error("expected the closing farewell to be a plain message, not a reply (a reply would re-trigger the other bot)")
+	}
+	if plainContent != "Nothing more to add." {
+		t.Errorf("expected the farewell posted plainly as %q, got %q", "Nothing more to add.", plainContent)
+	}
+	history, err := sm.GetHistory(context.Background(), "guild1", "1", 10, 0)
+	if err != nil {
+		t.Fatalf("GetHistory failed: %v", err)
+	}
+	if len(history) != 2 {
+		t.Fatalf("expected the incoming message and the closing turn, got %d rows: %+v", len(history), history)
+	}
+	if history[0].Role != llm.RoleUser {
+		t.Errorf("expected the incoming message as the user row, got %+v", history[0])
+	}
+	if history[1].Role != llm.RoleAssistant {
+		t.Errorf("expected an assistant row for the closing turn, got %+v", history[1])
+	}
+	record := history[1].Text()
+	if !strings.Contains(record, "Nothing more to add.") || !strings.Contains(record, "decline") {
+		t.Errorf("expected the closing output and its reasoning in the record, got %q", record)
+	}
+}
+
+func TestStripMentions(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"plain text", "plain text"},
+		{"bye <@456>!", "bye !"},
+		{"hi <@!456> and <@&789>", "hi  and"},
+		{"  trim <@456>  ", "trim"},
+	}
+	for _, tc := range cases {
+		if got := stripMentions(tc.in); got != tc.want {
+			t.Errorf("stripMentions(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestHandleMessageCreate_BotAuthor_NotAddressed_StoredWithoutReply(t *testing.T) {
+	c, llmMock, sm, dbPath := botMessageTestChat(t)
+	defer os.Remove(dbPath)
+	c.Config.General.RespondToBots = true
+
+	sentReply := false
+	s := &mockDiscordSession{
+		GetUserIDFn:      func() string { return "bot-self" },
+		GetUserMentionFn: func() string { return "<@123>" },
+		ChannelMessageSendReplyFn: func(channelID string, content string, response *discordgo.MessageReference) (*discordgo.Message, error) {
+			sentReply = true
+			return nil, nil
+		},
+		ChannelMessageSendFn: func(channelID string, content string) (*discordgo.Message, error) {
+			sentReply = true
+			return nil, nil
+		},
+	}
+	llmMock.GenerateResponseFn = func(ctx context.Context, messages []llm.Message, model string) (string, string, error) {
+		t.Error("the LLM should not run for a bot message the bot does not answer")
+		return "", "", nil
+	}
+
+	m := &discordgo.MessageCreate{
+		Message: &discordgo.Message{
+			Content: "hey everyone",
+			Author:  &discordgo.User{ID: "otherbot", Username: "OtherBot", Bot: true},
+		},
+	}
+	m.GuildID = "guild1"
+
+	c.Handle(s, m)
+
+	if sentReply {
+		t.Error("expected no reply to a bot message that does not address the bot")
+	}
+	history, err := sm.GetHistory(context.Background(), "guild1", "1", 10, 0)
+	if err != nil {
+		t.Fatalf("GetHistory failed: %v", err)
+	}
+	if len(history) != 1 {
+		t.Fatalf("expected the bot message stored alone, got %d rows: %+v", len(history), history)
+	}
+	if history[0].Role != llm.RoleUser || history[0].Text() != "OtherBot: hey everyone" {
+		t.Errorf("expected the bot message as a plain user row, got %+v", history[0])
+	}
+}
+
+func TestHandleMessageCreate_BotAuthor_RecordStaysClean(t *testing.T) {
+	c, llmMock, sm, dbPath := botMessageTestChat(t)
+	defer os.Remove(dbPath)
+	c.Config.General.RespondToBots = true
+
+	s := &mockDiscordSession{
+		GetUserIDFn:      func() string { return "bot-self" },
+		GetUserMentionFn: func() string { return "<@123>" },
+	}
+	llmMock.GenerateResponseFn = func(ctx context.Context, messages []llm.Message, model string) (string, string, error) {
+		return "Sure.\nCONTINUE: yes", "", nil
+	}
+
+	m := &discordgo.MessageCreate{
+		Message: &discordgo.Message{
+			Content: "<@123> hey",
+			Author:  &discordgo.User{ID: "otherbot", Username: "OtherBot", Bot: true},
+		},
+	}
+	m.GuildID = "guild1"
+
+	c.Handle(s, m)
+
+	history, err := sm.GetHistory(context.Background(), "guild1", "1", 10, 0)
+	if err != nil {
+		t.Fatalf("GetHistory failed: %v", err)
+	}
+	if len(history) == 0 {
+		t.Fatal("expected history")
+	}
+	if strings.Contains(history[0].Text(), "CONTINUE") || strings.Contains(history[0].Text(), botReplyInstruction) {
+		t.Errorf("the persisted record should stay the plain message, got %q", history[0].Text())
+	}
+}
+
+func TestSplitContinueLine(t *testing.T) {
+	tests := []struct {
+		response string
+		stop     bool
+		cleaned  string
+	}{
+		{"Bye everyone\nCONTINUE: no", true, "Bye everyone"},
+		{"Hi there\nCONTINUE: yes", false, "Hi there"},
+		{"No line here", false, "No line here"},
+		{"Early\nCONTINUE: yes\n\nReal end\nCONTINUE: no", true, "Early\nCONTINUE: yes\n\nReal end"},
+		{"case\nCONTINUE: NO", true, "case"},
+		{"only the line\nCONTINUE: yes", false, "only the line"},
+	}
+	for _, tt := range tests {
+		stop, cleaned := splitContinueLine(tt.response)
+		if stop != tt.stop || cleaned != tt.cleaned {
+			t.Errorf("splitContinueLine(%q) = (%v, %q), want (%v, %q)", tt.response, stop, cleaned, tt.stop, tt.cleaned)
+		}
+	}
+}

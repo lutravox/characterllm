@@ -89,15 +89,18 @@ func main() {
 
 	synthesizer := research.NewSynthesizer(searchProvider, llmClient, cfg, promptSet, scrape.New(safehttp.NewFetcher()))
 
+	promptBuilder := conversation.NewPromptBuilder(llmClient, sessionMgr, cfg, promptSet)
+
 	commandRegistry := commands.New(commands.Deps{
-		Session:     sessionMgr,
-		LLM:         llmClient,
-		Model:       cfg.LLM.Model,
-		Audit:       auditLogger,
-		ImageClient: imageClient,
-		Synthesizer: synthesizer,
-		Config:      cfg,
-		Lock:        locks.Lock,
+		Session:       sessionMgr,
+		LLM:           llmClient,
+		Model:         cfg.LLM.Model,
+		Audit:         auditLogger,
+		ImageClient:   imageClient,
+		Synthesizer:   synthesizer,
+		Config:        cfg,
+		PromptBuilder: promptBuilder,
+		Lock:          locks.Lock,
 	})
 
 	chat := &discord.Chat{
@@ -106,7 +109,7 @@ func main() {
 		Config:        cfg,
 		Audit:         auditLogger,
 		ImageClient:   imageClient,
-		PromptBuilder: conversation.NewPromptBuilder(llmClient, sessionMgr, cfg, promptSet),
+		PromptBuilder: promptBuilder,
 		Compactor:     conversation.NewCompactor(llmClient, sessionMgr, cfg, auditLogger, promptSet),
 		Locks:         locks,
 	}

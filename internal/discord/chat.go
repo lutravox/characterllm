@@ -38,18 +38,36 @@ type Chat struct {
 	Roll func() float64
 }
 
+// botReplyInstruction is appended to bot-authored turns only: it keeps the
+// bot-to-bot exchange going and tells the model how to end it. A reply
+// ending in CONTINUE: no is posted as a plain message (no reply
+// reference, no mention) so it closes the exchange without re-triggering the
+// other bot. The line is optional — a reply without it continues — and is
+// parsed by splitContinueLine and stripped before sending.
+const botReplyInstruction = "The message you are answering was written by another Discord bot, not a person. Keep the conversation going. End your reply with a final line containing exactly `CONTINUE: no` only when the exchange has clearly reached a natural end — a farewell exchanged, a topic fully wrapped up — or has plainly run on too long; that reply then becomes your character's final word, posted as a closing farewell that will not prompt a further reply, so make it an obvious, in-character goodbye. If you are unsure, continue without the line."
+
 // Handle processes one incoming message into a complete conversation turn.
 func (c *Chat) Handle(s commands.DiscordSession, m *discordgo.MessageCreate) {
-	if m.Author.Bot {
-		return
-	}
-
 	// Initialize request tracking
 	reqID := uuid.New().String()
 	ctx := logger.ToContext(context.Background(), logger.WithRequestID(reqID))
 
+	botAuthored := false
+	if m.Author.Bot {
+		if m.Author.ID == s.GetUserID() {
+			return
+		}
+		if !c.respondsToBots(ctx, m.GuildID) {
+			return
+		}
+		botAuthored = true
+	}
+
 	prompt, ok := c.getPrompt(ctx, s, m)
 	kind := audit.KindChat
+	if botAuthored {
+		kind = audit.KindBotChat
+	}
 	var userMsg llm.Message
 	var record string
 	if ok {
@@ -66,9 +84,20 @@ func (c *Chat) Handle(s commands.DiscordSession, m *discordgo.MessageCreate) {
 				}
 			}
 		}
+		if botAuthored {
+			// The contract instruction rides along in this turn's prompt only;
+			// the persisted record stays the plain message.
+			userMsg.Parts = append(userMsg.Parts, llm.Part{Kind: llm.PartText, Text: "\n\n" + botReplyInstruction})
+			if record == "" {
+				record = prompt
+			}
+		}
 	} else {
 		userMsg, record, ok = c.ambientReplyPrompt(ctx, s, m)
 		if !ok {
+			if botAuthored {
+				c.rememberBotMessage(ctx, m)
+			}
 			return
 		}
 		kind = audit.KindAmbientReply
@@ -83,12 +112,71 @@ func (c *Chat) Handle(s commands.DiscordSession, m *discordgo.MessageCreate) {
 	}
 
 	c.runTurn(ctx, s, m.GuildID, turn{
-		ChannelID:   m.ChannelID,
-		UserMessage: userMsg,
-		Record:      record,
-		ReplyRef:    &discordgo.MessageReference{MessageID: m.ID},
-		Route:       identityRoute,
+		ChannelID:        m.ChannelID,
+		UserMessage:      userMsg,
+		Record:           record,
+		ReplyRef:         &discordgo.MessageReference{MessageID: m.ID},
+		Route:            identityRoute,
+		ContinueContract: botAuthored,
 	}, kind, reqID)
+}
+
+// respondsToBots reports whether the guild wants the bot to answer messages
+// written by other bots: the per-guild /botreplies preference when set,
+// otherwise the RESPOND_TO_BOTS default.
+func (c *Chat) respondsToBots(ctx context.Context, guildID string) bool {
+	override, err := c.Session.GetBotReplies(ctx, guildID)
+	if err != nil {
+		logger.FromContext(ctx).Warn("failed to read the guild bot-reply preference", "error", err)
+	} else if override != nil {
+		return *override
+	}
+	return c.Config.General.RespondToBots
+}
+
+// rememberBotMessage stores a bot-authored message the bot will not answer
+// into the active thread's history, so the character keeps context of what
+// other bots said. It never generates or sends a reply.
+func (c *Chat) rememberBotMessage(ctx context.Context, m *discordgo.MessageCreate) {
+	details, err := c.getActiveCharacter(ctx, m.GuildID)
+	if err != nil {
+		return
+	}
+	if err := c.Session.EnsureDefaultThread(ctx, m.GuildID, details.CharacterID); err != nil {
+		logger.FromContext(ctx).Warn("failed to ensure default thread", "error", err)
+	}
+	threadID := details.ActiveThreadID
+	if resolved, err := c.Session.GetActiveThreadID(ctx, m.GuildID, details.CharacterID); err == nil && resolved != "" {
+		threadID = resolved
+	}
+
+	record := strings.TrimSpace(m.Content)
+	if markers := fileAttachmentMarkers(m.Attachments); markers != "" {
+		if record != "" {
+			record += " "
+		}
+		record += markers
+	}
+	if record == "" {
+		return
+	}
+	nick := ""
+	if m.Member != nil {
+		nick = m.Member.Nick
+	}
+	record = fmt.Sprintf("%s: %s", commands.DisplayName(nick, m.Author.GlobalName, m.Author.Username), record)
+
+	// Serialize with any in-flight turn so the stored row keeps its place in
+	// the thread's message order.
+	unlock := c.Locks.Lock(m.GuildID, threadID)
+	defer unlock()
+	if err := c.Session.SaveMessage(ctx, m.GuildID, threadID, llm.RoleUser, record); err != nil {
+		logger.FromContext(ctx).Error("failed to store bot-authored message", "error", err)
+		return
+	}
+	if err := c.Session.TouchThread(ctx, m.GuildID, details.CharacterID, threadID); err != nil {
+		logger.FromContext(ctx).Warn("failed to touch thread", "error", err)
+	}
 }
 
 // ambientReplyPrompt applies the ambient reply chance: in one of the
@@ -157,6 +245,10 @@ type turn struct {
 	Record      string                      // db persisted form of the user turn; empty → User.Text()
 	ReplyRef    *discordgo.MessageReference // nil → plain message, not a reply
 	Route       TurnRoute
+	// ContinueContract parses the reply for the CONTINUE: line that
+	// bot-authored turns are instructed to end with; "CONTINUE: no"
+	// posts the reply as a plain closing farewell without a mention.
+	ContinueContract bool
 }
 
 // runTurn executes one full conversation turn: resolve the active character
@@ -254,6 +346,55 @@ func splitImageNotes(response string) (visible string, notes []string) {
 	return visible, notes
 }
 
+var continueLineRe = regexp.MustCompile("(?im)^CONTINUE:[ \t]*(yes|no)[ \t]*$")
+
+// splitContinueLine reports whether the reply's last CONTINUE: line says
+// "no" — the model's way of ending a bot-to-bot exchange — and returns the
+// reply with that line removed. A reply without the line continues: the
+// model is only instructed to add it when it wants to stop.
+func splitContinueLine(response string) (stop bool, cleaned string) {
+	matches := continueLineRe.FindAllStringSubmatchIndex(response, -1)
+	if len(matches) == 0 {
+		return false, response
+	}
+	last := matches[len(matches)-1]
+	stop = strings.EqualFold(response[last[2]:last[3]], "no")
+	cleaned = strings.TrimSpace(response[:last[0]] + response[last[1]:])
+	return stop, cleaned
+}
+
+var mentionRe = regexp.MustCompile(`<@[!&]?\d+>`)
+
+// stripMentions removes Discord mention syntax (<@id>, <@!id>, <@&id>) so a
+// posted message cannot ping or re-trigger another bot.
+func stripMentions(s string) string {
+	return strings.TrimSpace(mentionRe.ReplaceAllString(s, ""))
+}
+
+// logClosingTurn audits a bot-authored turn the model ended with CONTINUE:
+// no. The closing farewell is posted to the channel, and the exchange still
+// lands in the audit trail — with the full response and reasoning — so the
+// decision is visible.
+func (c *Chat) logClosingTurn(ctx context.Context, t turn, guildID, threadID, charID string, messages []llm.Message, response, reasoning string, latency time.Duration, reqID string, kind audit.Kind) {
+	record := t.UserMessage.Text()
+	if t.Record != "" {
+		record = t.Record
+	}
+	system := ""
+	if len(messages) > 0 && messages[0].Role == llm.RoleSystem {
+		system = messages[0].Text()
+	}
+	c.Audit.Log(ctx, guildID, threadID, charID, reqID, audit.Turn{
+		Kind:      kind,
+		Model:     c.Config.LLM.Model,
+		Latency:   latency,
+		System:    system,
+		Prompt:    record,
+		Reasoning: reasoning,
+		Response:  response,
+	})
+}
+
 // collectImageURIs fetches the message's image attachments (up to LLM.MaxImages) as processed data URIs.
 func (c *Chat) collectImageURIs(ctx context.Context, m *discordgo.MessageCreate) []string {
 	var urls []string
@@ -310,7 +451,7 @@ func (c *Chat) getPrompt(_ context.Context, s commands.DiscordSession, m *discor
 	if m.Member != nil {
 		nick = m.Member.Nick
 	}
-	return fmt.Sprintf("%s: %s", displayName(nick, m.Author.GlobalName, m.Author.Username), prompt), true
+	return fmt.Sprintf("%s: %s", commands.DisplayName(nick, m.Author.GlobalName, m.Author.Username), prompt), true
 }
 
 // getActiveCharacter retrieves the active character for a guild, returning an error if none are set.
@@ -341,6 +482,41 @@ func (c *Chat) processChat(ctx context.Context, s commands.DiscordSession, guild
 	if visible == "" {
 		visible = fullResponse
 	}
+
+	if t.ContinueContract {
+		stop, cleaned := splitContinueLine(fullResponse)
+		if stop {
+			// CONTINUE: no is the character's final word. Post the farewell as
+			// a plain message — no reply reference and no mention — so it does
+			// not re-trigger the other bot and the exchange ends.
+			farewell := stripMentions(cleaned)
+			logger.FromContext(ctx).Debug("bot posted its closing farewell (CONTINUE: no)")
+			if err := c.sendTurnMessage(s, t.ChannelID, nil, farewell); err != nil {
+				return fmt.Errorf("error sending closing reply: %v", err)
+			}
+			c.logClosingTurn(ctx, t, guildID, threadID, charID, messages, fullResponse, reasoning, latency, reqID, kind)
+			// Keep the reasoning behind the decision in the transcript so future
+			// turns understand why the exchange ended.
+			note := strings.TrimSpace(farewell)
+			if r := strings.TrimSpace(reasoning); r != "" {
+				if note != "" {
+					note += "\n\n"
+				}
+				note += r
+			}
+			if note != "" {
+				if err := c.Session.SaveMessage(ctx, guildID, threadID, llm.RoleAssistant, note); err != nil {
+					logger.FromContext(ctx).Error("failed to save closing turn", "error", err)
+				}
+			}
+			return nil
+		}
+		visible = cleaned
+		if strings.TrimSpace(visible) == "" {
+			visible = fullResponse
+		}
+	}
+
 	visible, t.ChannelID = t.Route(visible, t.ChannelID)
 
 	// Send the final response as a reply to the user, or plainly when there is no originating message

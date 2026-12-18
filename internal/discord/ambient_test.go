@@ -15,6 +15,7 @@ import (
 	"characterllm/internal/audit"
 	"characterllm/internal/config"
 	"characterllm/internal/conversation"
+	"characterllm/internal/discord/commands"
 	"characterllm/internal/llm"
 	"characterllm/internal/session"
 	"characterllm/internal/testkit"
@@ -960,13 +961,13 @@ func TestExtractTranscript_FileAttachments(t *testing.T) {
 }
 
 func TestDisplayName_Precedence(t *testing.T) {
-	if got := displayName("Nick", "Global", "user"); got != "Nick" {
+	if got := commands.DisplayName("Nick", "Global", "user"); got != "Nick" {
 		t.Errorf("expected the nickname to win, got %q", got)
 	}
-	if got := displayName("", "Global", "user"); got != "Global" {
+	if got := commands.DisplayName("", "Global", "user"); got != "Global" {
 		t.Errorf("expected the global display name, got %q", got)
 	}
-	if got := displayName("", "", "user"); got != "user" {
+	if got := commands.DisplayName("", "", "user"); got != "user" {
 		t.Errorf("expected the username, got %q", got)
 	}
 }
