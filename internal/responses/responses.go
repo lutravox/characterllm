@@ -28,7 +28,7 @@ var (
 		SelectPicture  string
 		PickFailed     string
 	}{
-		AnalysisFailed: "I had trouble understanding your request: %v",
+		AnalysisFailed: "I had trouble understanding your request. Please try again.",
 		Unknown:        "I couldn't find any reliable information on '%s'. Could you provide more details or the series they are from?",
 		Ambiguous:      "I found multiple characters named '%s':\n%s\nPlease be more specific!",
 		Injection:      "Nice try! I'm not falling for that prompt injection. Please provide a valid character name.",
@@ -49,7 +49,7 @@ var (
 		NoImageSelected      string
 	}{
 		Creating:             "Creating persona for \"%s\"...",
-		NotFound:             "Failed to find character '%s': %v",
+		NotFound:             "I couldn't create a character for '%s'. Please try again.",
 		SetFinalizationError: "An unexpected error occurred while finalizing your character. Please run `/setcharacter` again.",
 		SetMissingPrompt:     "Please provide a description. Example: /createcharacter description: Happy Barrett, 1920s",
 		ImageSuccess:         "Profile picture updated successfully!",

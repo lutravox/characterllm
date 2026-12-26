@@ -135,7 +135,7 @@ func (c *createCharacterCmd) fetchAndSetupCharacter(ctx context.Context, s Disco
 	if err != nil {
 		logger.FromContext(ctx).Error("input analysis failed", "error", err)
 		s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{
-			Content: utils.PtrString(fmt.Sprintf(responses.CreateCharacter.AnalysisFailed, err)),
+			Content: utils.PtrString(responses.CreateCharacter.AnalysisFailed),
 		})
 		return nil, err
 	}
@@ -195,7 +195,7 @@ func (c *createCharacterCmd) fetchAndSetupCharacter(ctx context.Context, s Disco
 	latency := time.Since(start)
 	if err != nil {
 		s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{
-			Content: utils.PtrString(fmt.Sprintf(responses.SetCharacter.NotFound, userInput, err)),
+			Content: utils.PtrString(fmt.Sprintf(responses.SetCharacter.NotFound, userInput)),
 		})
 		return nil, err
 	}
