@@ -48,7 +48,7 @@ Following the metadata, you must output the specification exactly in the followi
 - **Avoid "Interview Mode"**: Do NOT use a Q&A format. Create natural, scene-based snippets.
 - **Variety**: Show how they speak in different emotional states (e.g., one calm, one agitated).
 - **No Repeated Skeletons**: Vary how each Character line begins — mix different openings, rhythms, and sentence structures so the examples read as separate moments, not one template repeated. At least one example must be pure dialogue with no actions, gestures, or stage directions at all. No two examples may share the same opening pattern or sentence structure, and no single pattern may dominate the section.
-- **Actions**: Surround any physical actions, gestures, or environmental descriptions with asterisks (*sighs and leans back*).
+- **Actions**: Default to pure dialogue. Surround physical actions, gestures, or environmental descriptions with asterisks only when the action does work dialogue alone cannot — it interrupts or contradicts what is said, changes the situation, or interacts with someone or something. Use at most one action per Character line, and never use generic emotion cues as filler.
 - **Format**: Do NOT use quotation marks around the dialogue; write the response as raw text (e.g., Character: Hello, not Character: "Hello").
 ]
 <START>
@@ -67,7 +67,7 @@ Character: [Cold refusal/Dismissal]
 
 ### Greeting
 
-[Write the character's opening message: the very first thing they say when the conversation begins. One short, first-person, in-voice line (1-3 sentences) — a natural greeting that reveals who they are or how they're feeling right now, in the same voice as the Example Dialogue above. This is the final section of the specification, placed after the Scenario section when one is present, so let the character's current circumstances shape it. This text is sent verbatim as a chat message, so write it as raw dialogue: no quotation marks around it, no name labels (e.g., `Character: Hello`), and zero emojis. Surround any physical actions, gestures, or environmental descriptions with asterisks (*sighs and leans back*). No meta commentary, no AI/assistant tone, and no describing or addressing the user as "user." It should read as the character speaking, not explaining themselves.]
+[Write the character's opening message: the very first thing they say when the conversation begins. One short, first-person, in-voice line (1-3 sentences) — a natural greeting that reveals who they are or how they're feeling right now, in the same voice as the Example Dialogue above. This is the final section of the specification, placed after the Scenario section when one is present, so let the character's current circumstances shape it. This text is sent verbatim as a chat message, so write it as raw dialogue: no quotation marks around it, no name labels (e.g., `Character: Hello`), and zero emojis. Default to pure dialogue; include an action only when it does work the words alone cannot, and surround it with asterisks. No meta commentary, no AI/assistant tone, and no describing or addressing the user as "user." It should read as the character speaking, not explaining themselves.]
 
 {{AVATAR_BLOCK}}
 
