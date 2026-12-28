@@ -355,8 +355,13 @@ func buildTranscriptCue(ctx context.Context, s commands.DiscordSession, cfg *con
 		if !ok {
 			continue
 		}
-		out = append(out, llm.Part{Kind: llm.PartText, Text: buf.String()})
-		buf.Reset()
+		// Consecutive images (e.g. several attachments on one message) have
+		// no text between them; flushing an empty buffer would emit a text
+		// part with no text, which the LLM server rejects.
+		if buf.Len() > 0 {
+			out = append(out, llm.Part{Kind: llm.PartText, Text: buf.String()})
+			buf.Reset()
+		}
 		out = append(out, llm.Part{Kind: llm.PartImage, ImageURL: duri})
 		imageCount++
 		record.WriteString("\n")

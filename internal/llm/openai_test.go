@@ -356,6 +356,31 @@ func TestToLlamaMessages_WithImages(t *testing.T) {
 	}
 }
 
+func TestToLlamaMessages_EmptyTextPartKeepsTextField(t *testing.T) {
+	msgs, err := toLlamaMessages([]Message{
+		{Role: RoleUser, Parts: []Part{{Kind: PartText, Text: ""}, {Kind: PartImage, ImageURL: "data:image/png;base64,abc"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parts []struct {
+		Type string  `json:"type"`
+		Text *string `json:"text"`
+	}
+	if err := json.Unmarshal(msgs[0].Content, &parts); err != nil {
+		t.Fatal(err)
+	}
+	if len(parts) != 2 || parts[0].Type != "text" {
+		t.Fatalf("unexpected parts: %+v", parts)
+	}
+	if parts[0].Text == nil {
+		t.Fatalf("text part dropped its text field: %s", msgs[0].Content)
+	}
+	if *parts[0].Text != "" {
+		t.Errorf("expected empty text, got %q", *parts[0].Text)
+	}
+}
+
 func TestLlamaMessageText_StringContent(t *testing.T) {
 	var w llamaMessage
 	if err := json.Unmarshal([]byte(`{"role":"assistant","content":"hello"}`), &w); err != nil {

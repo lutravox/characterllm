@@ -419,6 +419,67 @@ func TestAmbientTick_TranscriptImages(t *testing.T) {
 	}
 }
 
+func TestAmbientTick_TranscriptImageOnlyMessageWithTwoImages(t *testing.T) {
+	// Regression: an image-only message with two forwarded attachments used
+	// to flush an empty text part between the images, which the LLM server
+	// rejected with "messages[].content[].text: expected a string".
+	a, s, llmMock, sm, _, rolls := setupAmbient(t, config.AmbientConfig{ReplyCount: 5})
+	a.Config.LLM.Vision = true
+	a.Config.LLM.MaxImages = 2
+	guildID := "guild1"
+	setActiveCharacter(t, sm, guildID)
+	rolls.values = []float64{0.9} // reply mode
+
+	s.ChannelMessagesFn = func(channelID string, limit int, beforeID, afterID, aroundID string) ([]*discordgo.Message, error) {
+		return []*discordgo.Message{
+			{
+				Content: "",
+				Author:  &discordgo.User{ID: "d1", Username: "The Duggler"},
+				Attachments: []*discordgo.MessageAttachment{
+					{URL: "https://x/1.png", ContentType: "image/png"},
+					{URL: "https://x/2.png", ContentType: "image/png"},
+				},
+			},
+		}, nil
+	}
+	a.ImageClient = &mockImageClient{
+		ImageToDataURIFn: func(ctx context.Context, url string) (string, error) {
+			return "data:" + url, nil
+		},
+	}
+	var lastPrompt []llm.Message
+	llmMock.GenerateResponseFn = func(ctx context.Context, messages []llm.Message, model string) (string, string, error) {
+		lastPrompt = messages
+		return "nice photos", "", nil
+	}
+	s.ChannelMessageSendFn = func(channelID, content string) (*discordgo.Message, error) {
+		return nil, nil
+	}
+
+	a.tick(context.Background(), guildID, []string{"chan1"})
+
+	current := lastPrompt[len(lastPrompt)-1]
+	wantParts := []llm.Part{
+		{Kind: llm.PartText, Text: ambientTranscriptHeader + "\nThe Duggler:"},
+		{Kind: llm.PartImage, ImageURL: "data:https://x/1.png"},
+		{Kind: llm.PartImage, ImageURL: "data:https://x/2.png"},
+		{Kind: llm.PartText, Text: "\n" + ambientTranscriptFooter},
+	}
+	if len(current.Parts) != len(wantParts) {
+		t.Fatalf("expected %d parts, got %d: %+v", len(wantParts), len(current.Parts), current.Parts)
+	}
+	for i, p := range wantParts {
+		if current.Parts[i] != p {
+			t.Errorf("part %d: expected %+v, got %+v", i, p, current.Parts[i])
+		}
+	}
+	for _, p := range current.Parts {
+		if p.Kind == llm.PartText && p.Text == "" {
+			t.Errorf("empty text part emitted: %+v", current.Parts)
+		}
+	}
+}
+
 func TestAmbientTick_ImageNotesResolvedUnderSpeaker(t *testing.T) {
 	a, s, llmMock, sm, auditDir, rolls := setupAmbient(t, config.AmbientConfig{ReplyCount: 5})
 	a.Config.LLM.Vision = true

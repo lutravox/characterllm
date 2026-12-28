@@ -51,8 +51,10 @@ type imagePart struct {
 }
 
 type contentPart struct {
-	Type     string     `json:"type"`
-	Text     string     `json:"text,omitempty"`
+	Type string `json:"type"`
+	// Text must always be present for text parts: omitempty would drop an
+	// empty string and the server rejects a text part with no text field.
+	Text     string     `json:"text"`
 	ImageURL *imagePart `json:"image_url,omitempty"`
 }
 
